@@ -10,8 +10,9 @@ REPORT=${5:?report path is required}
 boot_list="$STOCK/vendor_boot.modules.load"
 recovery_list="$STOCK/vendor_boot.modules.load.recovery"
 dlkm_list="$DIST/vendor_dlkm.modules.load"
+stock_dlkm_list="$STOCK/vendor_dlkm.modules.load"
 
-for f in "$boot_list" "$recovery_list"; do
+for f in "$boot_list" "$recovery_list" "$stock_dlkm_list"; do
   test -s "$f" || { echo "missing stock list: $f" >&2; exit 1; }
 done
 
@@ -42,9 +43,35 @@ unique_list() {
 
 boot_names=$(mktemp)
 recovery_names=$(mktemp)
-trap 'rm -f "$all_modules" "$boot_names" "$recovery_names"' EXIT
+stock_dlkm_names=$(mktemp)
+trap 'rm -f "$all_modules" "$boot_names" "$recovery_names" "$stock_dlkm_names"' EXIT
 unique_list "$boot_list" > "$boot_names"
 unique_list "$recovery_list" > "$recovery_names"
+unique_list "$stock_dlkm_list" > "$stock_dlkm_names"
+
+# Compare the stock vendor_dlkm inventory with both the modules actually
+# installed by this build and the generated vendor_dlkm load list. The latter
+# catches omissions which the vendor_boot overlap check below cannot detect.
+all_module_names=$(mktemp)
+stock_dlkm_built=$(mktemp)
+stock_dlkm_missing_build=$(mktemp)
+trap 'rm -f "$all_modules" "$boot_names" "$recovery_names" "$stock_dlkm_names" "$all_module_names" "$stock_dlkm_built" "$stock_dlkm_missing_build"' EXIT
+awk -F/ '{print $NF}' "$all_modules" | sort -u > "$all_module_names"
+awk -F/ '{print $NF}' "$stock_dlkm_names" | sort -u > "$stock_dlkm_names".names
+mv "$stock_dlkm_names".names "$stock_dlkm_names"
+comm -12 "$stock_dlkm_names" "$all_module_names" > "$stock_dlkm_built"
+comm -23 "$stock_dlkm_names" "$all_module_names" > "$stock_dlkm_missing_build"
+
+stock_dlkm_load_names=$(mktemp)
+stock_dlkm_missing_load=$(mktemp)
+trap 'rm -f "$all_modules" "$boot_names" "$recovery_names" "$stock_dlkm_names" "$all_module_names" "$stock_dlkm_built" "$stock_dlkm_missing_build" "$stock_dlkm_load_names" "$stock_dlkm_missing_load"' EXIT
+if [ -f "$dlkm_list" ]; then
+  unique_list "$dlkm_list" | awk -F/ '{print $NF}' | sort -u > "$stock_dlkm_load_names"
+  comm -23 "$stock_dlkm_names" "$stock_dlkm_load_names" > "$stock_dlkm_missing_load"
+else
+  : > "$stock_dlkm_load_names"
+  : > "$stock_dlkm_missing_load"
+fi
 
 boot_present=$(comm -12 "$boot_names" "$all_modules" | sort -u)
 recovery_present=$(comm -12 "$recovery_names" "$all_modules" | sort -u)
@@ -59,6 +86,15 @@ mkdir -p "$(dirname "$REPORT")"
   echo "built_modules=$(wc -l < "$all_modules")"
   echo "stock_vendor_boot=$(wc -l < "$boot_names")"
   echo "stock_vendor_boot_recovery=$(wc -l < "$recovery_names")"
+  echo "stock_vendor_dlkm=$(wc -l < "$stock_dlkm_names")"
+  echo "stock_vendor_dlkm_built=$(wc -l < "$stock_dlkm_built")"
+  echo "stock_vendor_dlkm_missing_from_build=$(wc -l < "$stock_dlkm_missing_build")"
+  if [ -f "$dlkm_list" ]; then
+    echo "generated_vendor_dlkm_load=$(wc -l < "$stock_dlkm_load_names")"
+    echo "stock_vendor_dlkm_missing_from_load=$(wc -l < "$stock_dlkm_missing_load")"
+  else
+    echo "generated_vendor_dlkm_load=missing"
+  fi
   echo "vendor_boot_present=$(printf '%s\n' "$boot_present" | sed '/^$/d' | wc -l)"
   echo "vendor_boot_missing=$(printf '%s\n' "$boot_missing" | sed '/^$/d' | wc -l)"
   echo "vendor_boot_recovery_present=$(printf '%s\n' "$recovery_present" | sed '/^$/d' | wc -l)"
@@ -72,6 +108,17 @@ mkdir -p "$(dirname "$REPORT")"
   echo
   echo "[vendor_boot recovery modules missing from source/build]"
   printf '%s\n' "$recovery_missing" | sed '/^$/d'
+  echo
+  echo "[stock vendor_dlkm modules present in build]"
+  cat "$stock_dlkm_built"
+  echo
+  echo "[stock vendor_dlkm modules missing from build]"
+  cat "$stock_dlkm_missing_build"
+  if [ -f "$dlkm_list" ]; then
+    echo
+    echo "[stock vendor_dlkm modules missing from generated modules.load]"
+    cat "$stock_dlkm_missing_load"
+  fi
 } > "$REPORT"
 
 # The build must never place a module in vendor_dlkm if it is selected for
