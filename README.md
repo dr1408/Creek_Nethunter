@@ -1,5 +1,20 @@
 # Creek_Nethunter
 
+## Build profiles
+
+The **Build Creek Kernel** workflow has a `profile` choice:
+
+- `stock` syncs MiCode `vendor_qcom_opensource_wlan` at `creek-v-oss`, keeps
+  Xiaomi/stock kernel configuration, and skips NetHunter patches and extra
+  `rtw88`/`rtl8xxxu` modules.
+- `nethunter` syncs `dr1408/vendor_qcom_opensource_wlan` at
+  `concurrent-creek-injection` and applies the existing NetHunter patches and
+  extra modules. It also produces the WLAN-only baseline artifact.
+
+Both profiles retain the Creek source-layout and module-packaging fixes. The
+`stock` profile is a source-based rebuild, not a byte-identical stock image;
+the module-placement report shows remaining differences from the device.
+
 GitHub Actions builder for the Redmi/Xiaomi Creek stock GKI mixed build.
 
 It uses:

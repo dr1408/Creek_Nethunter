@@ -1,4 +1,4 @@
-name: Build Creek Stock Kernel
+name: Build Creek Kernel
 
 permissions:
   contents: read
@@ -7,6 +7,14 @@ permissions:
 on:
   workflow_dispatch:
     inputs:
+      profile:
+        description: "Source/build profile"
+        required: true
+        default: "nethunter"
+        type: choice
+        options:
+          - stock
+          - nethunter
       jobs:
         description: "Parallel jobs: auto uses nproc --all, same style as Spring builder"
         required: true
@@ -28,14 +36,15 @@ jobs:
       OUT_DIR: ${{ github.workspace }}/out
       DIST_DIR: ${{ github.workspace }}/out/dist
       BUILD_CONFIG: msm-kernel/build.config.msm.creek
+      CREEK_BUILD_PROFILE: ${{ inputs.profile }}
       VARIANT: gki
       LTO: thin
       SKIP_MRPROPER: ${{ inputs.clean == false && '1' || '0' }}
       KERNEL_CMDLINE_CONSOLE_AUTO: "0"
       EXT_MODULES_MAKEFILE: ${{ github.workspace }}/scripts/creek-external-modules.mk
       CREEK_DIST_DIR: ${{ github.workspace }}/out/dist
-      CREEK_INJECTION_DEBUG: "1"
-      CREEK_WLAN_BASELINE_DIR: ${{ github.workspace }}/wlan-baseline
+      CREEK_INJECTION_DEBUG: ${{ inputs.profile == 'nethunter' && '1' || '0' }}
+      CREEK_WLAN_BASELINE_DIR: ${{ inputs.profile == 'nethunter' && format('{0}/wlan-baseline', github.workspace) || '' }}
       # Stock first-stage module lists; all other built modules go to vendor_dlkm.
       MODULES_LIST: ${{ github.workspace }}/stock-modules/vendor_boot.modules.load
       MODULES_RECOVERY_LIST: ${{ github.workspace }}/stock-modules/vendor_boot.modules.load.recovery
@@ -88,10 +97,12 @@ jobs:
           git config --global user.name "github-actions"
           git config --global user.email "github-actions@github.com"
           git config --global color.ui false
+          manifest=kernel_manifest/creek.xml
+          if [ "$CREEK_BUILD_PROFILE" = stock ]; then manifest=kernel_manifest/creek-stock.xml; fi
           repo init \
             -u "https://github.com/${GITHUB_REPOSITORY}.git" \
             -b "${GITHUB_REF_NAME}" \
-            -m kernel_manifest/creek.xml \
+            -m "$manifest" \
             --repo-rev=stable \
             --depth=1 \
             --no-clone-bundle \
@@ -105,7 +116,9 @@ jobs:
         run: |
           set -euo pipefail
           "${GITHUB_WORKSPACE}/scripts/prepare-creek-stock.sh" "$KP"
-          "${GITHUB_WORKSPACE}/scripts/enable-creek-nethunter.sh" "$KP"
+          if [ "$CREEK_BUILD_PROFILE" = nethunter ]; then
+            "${GITHUB_WORKSPACE}/scripts/enable-creek-nethunter.sh" "$KP"
+          fi
           "${GITHUB_WORKSPACE}/scripts/enable-creek-external-build.sh" "$KP"
           # Preserve the stock vendor_boot command line while build.sh replaces
           # only its module payload and keeps the stock ramdisk contents.
@@ -132,6 +145,7 @@ jobs:
           export KERNEL_BUILD_JOBS="$JOBS"
           {
             echo "BUILD_CONFIG=$BUILD_CONFIG"
+            echo "CREEK_BUILD_PROFILE=$CREEK_BUILD_PROFILE"
             echo "VARIANT=$VARIANT"
             echo "OUT_DIR=$OUT_DIR"
             echo "DIST_DIR=$DIST_DIR"
@@ -250,12 +264,12 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: creek-stock-build
+          name: creek-${{ inputs.profile }}-build
           path: artifacts/
           if-no-files-found: warn
 
       - name: Upload prepared WLAN baseline (also after driver failure)
-        if: ${{ always() && hashFiles('wlan-baseline/metadata.json') != '' }}
+        if: ${{ always() && inputs.profile == 'nethunter' && hashFiles('wlan-baseline/metadata.json') != '' }}
         uses: actions/upload-artifact@v4
         with:
           name: creek-wlan-baseline

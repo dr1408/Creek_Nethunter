@@ -84,6 +84,7 @@ fi
 # stock symbol-list gate reports differences but does not abort this custom
 # kernel build.
 ABI_BYPASS_PATCH="$REPO_ROOT/patches/common/abi-bypass-v2.patch"
+if [ "${CREEK_BUILD_PROFILE:-nethunter}" = nethunter ]; then
 ABI_CHECKER="$ROOT/build/abi/compare_to_symbol_list"
 if [ ! -f "$ABI_CHECKER" ]; then
   ABI_CHECKER="$ROOT/build/kernel/abi/compare_to_symbol_list"
@@ -114,6 +115,7 @@ fi
 if ! grep -q 'BUT WHO CARES?' "$ABI_CHECKER_REAL"; then
   echo "ERROR: ABI bypass verification failed" >&2
   exit 1
+fi
 fi
 # build.sh overwrites MAKEFLAGS with nproc, which can terminate the runner
 # during the GKI LTO link. Respect the workflow's explicit jobs input for both

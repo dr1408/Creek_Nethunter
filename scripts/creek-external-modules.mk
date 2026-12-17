@@ -2,6 +2,7 @@
 # INSTALL_MOD_PATH and KBUILD_MIXED_TREE.
 
 SHELL := /bin/bash
+CREEK_BUILD_PROFILE ?= nethunter
 KERNEL_SRC ?= $(error KERNEL_SRC is required)
 O ?= $(error O is required)
 INSTALL_MOD_PATH ?= $(error INSTALL_MOD_PATH is required)
@@ -48,7 +49,11 @@ WLAN_QCACLD_KCFLAGS := KCFLAGS=-Wno-macro-redefined\ -DCFG80211_SINGLE_NETDEV_MU
 # Every external module re-enters the same msm-kernel O= directory. Parallel
 # recursive Kbuild invocations race while generating shared kernel files.
 .NOTPARALLEL: all wlan-platform wlan-qcacld display camera audio rtw88 rtl8xxxu external-dt
+ifeq ($(CREEK_BUILD_PROFILE),stock)
+all: wlan-platform wlan-qcacld display camera audio external-dt
+else
 all: wlan-platform wlan-qcacld display camera audio rtw88 rtl8xxxu external-dt
+endif
 
 # Opt-in snapshot, before any external WLAN compilation. The workflow uploads
 # it even if the subsequent driver compilation fails.
