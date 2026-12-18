@@ -45,12 +45,30 @@ for i in "${!sections[@]}"; do
   fi
 done
 
+# Summarize missing modules across all stock partitions. Per-partition lists
+# intentionally remain authoritative; the union avoids double-counting names
+# that are required by more than one partition.
+cat "$tmp/vendor_boot.missing-build" \
+    "$tmp/vendor_boot_recovery.missing-build" \
+    "$tmp/vendor_dlkm.missing-build" \
+    "$tmp/system_dlkm.missing-build" | sort -u > "$tmp/missing-build.unique"
+missing_build_entries=0
+for section in "${sections[@]}"; do
+  missing_build_entries=$((missing_build_entries + $(wc -l < "$tmp/$section.missing-build")))
+done
+
 mkdir -p "$(dirname "$REPORT")" "$DIST"
 {
   echo 'Creek stock module inventory comparison'
   echo "workspace=$ROOT"
   echo "built_unique_modules=$(wc -l < "$tmp/built")"
   echo 'Comparison uses module basenames and generated load lists, not image contents or binary identity.'
+  echo
+  echo '[overall missing from build]'
+  echo "missing_from_build_partition_entries=$missing_build_entries"
+  echo "missing_from_build_unique_modules=$(wc -l < "$tmp/missing-build.unique")"
+  echo "missing_from_build_repeated_entries=$((missing_build_entries - $(wc -l < "$tmp/missing-build.unique")))"
+  cat "$tmp/missing-build.unique"
   for i in "${!sections[@]}"; do
     section=${sections[$i]}
     echo
@@ -81,7 +99,7 @@ mkdir -p "$(dirname "$REPORT")" "$DIST"
   done
   if [ -f "$tmp/vendor_boot.generated" ] && [ -f "$tmp/vendor_dlkm.generated" ]; then
     echo
-    echo '[generated vendor_boot/vendor_dlkm overlap]'
+    echo '[generated vendor_boot/vendor_dlkm overlap; placement collision check]'
     comm -12 "$tmp/vendor_boot.generated" "$tmp/vendor_dlkm.generated" > "$tmp/overlap"
     cat "$tmp/overlap"
     echo "overlap_count=$(wc -l < "$tmp/overlap")"

@@ -34,45 +34,53 @@ vendor_boot lists are staged for first-stage loading; remaining built modules
 are placed in vendor_dlkm by the Xiaomi build system. A stock vendor_boot
 image itself is not committed to this repository.
 
-## Modules not available from the current sources
+## Stock module-placement differences
 
-The following stock Xiaomi modules are currently missing from the build because
-their matching vendor source is not available in this tree.
+The workflow compares stock module-list entries with built module basenames
+and generated load lists. The latest completed comparison reports **40 unique
+stock module names missing from the build** (52 partition entries, since some
+modules are required by multiple partitions). These are report findings, not
+proof that a module's source is unavailable or that the final image is
+otherwise unusable. The workflow reports the differences but does not fail
+solely because stock modules are absent.
 
-Normal `vendor_boot`:
+The report preserves the missing names per partition and also prints the
+deduplicated overall list. Per-partition counts from that run:
 
-```text
-bootinfo.ko
-mi_memory.ko
-mi_thermal_interface.ko
-qrng_dlkm.ko
-qseecom_dlkm.ko
-swinfo.ko
-```
+- `vendor_boot`: 6
+- `vendor_boot_recovery`: 10
+- `vendor_dlkm`: 36
+- `system_dlkm`: 0
 
-Recovery `vendor_boot`:
-
-```text
-bootinfo.ko
-hdcp_qseecom_dlkm.ko
-lct_tp.ko
-mi_memory.ko
-mi_thermal_interface.ko
-msm-mmrm.ko
-msm_drm.ko
-qseecom_dlkm.ko
-smcinvoke_dlkm.ko
-swinfo.ko
-```
-
-Additional `vendor_dlkm` modules not currently built:
+Names reported by the latest run, grouped by required partition:
 
 ```text
-ipam.ko
-ipanetm.ko
-ipa_clientsm.ko
-rndisipam.ko
-rmnet_core.ko
-rmnet_ctl.ko
-rmnet_wlan.ko
+vendor_boot:
+  bootinfo.ko mi_memory.ko mi_thermal_interface.ko qrng_dlkm.ko
+  qseecom_dlkm.ko swinfo.ko
+
+vendor_boot_recovery:
+  bootinfo.ko hdcp_qseecom_dlkm.ko lct_tp.ko mi_memory.ko
+  mi_thermal_interface.ko msm-mmrm.ko msm_drm.ko qseecom_dlkm.ko
+  smcinvoke_dlkm.ko swinfo.ko
+
+vendor_dlkm:
+  binder_gki.ko bt_fm_slim.ko btpower.ko gsim.ko hardwareinfo.ko
+  hdcp_qseecom_dlkm.ko ipa_clientsm.ko ipam.ko ipanetm.ko lct_tp.ko
+  millet_binder.ko millet_core.ko millet_hs.ko millet_oem_cgroup.ko
+  millet_pkg.ko millet_sig.ko mmrm_test_module.ko msm-mmrm.ko msm_drm.ko
+  msm_kgsl.ko msm_video.ko nt36672s_spi.ko qce50_dlkm.ko qcedev-mod_dlkm.ko
+  qcrypto-msm_dlkm.ko qrng_dlkm.ko qseecom_dlkm.ko radio-i2c-rtc6226-qca.ko
+  rmnet_core.ko rmnet_ctl.ko rmnet_wlan.ko rndisipam.ko smcinvoke_dlkm.ko
+  td4376_spi.ko tz_log_dlkm.ko xiaomi_tp.ko
+
+system_dlkm:
+  (none)
 ```
+
+Use the `module-placement.txt` report attached to the relevant workflow run
+for the current names; these counts can change with source/config updates. The
+`generated vendor_boot/vendor_dlkm overlap` check is a separate placement
+collision check and is not the deduplication count for missing modules. The
+comparison uses basenames/load lists, not final image contents or binary
+identity.
