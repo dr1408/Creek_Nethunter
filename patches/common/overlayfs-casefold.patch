@@ -1,0 +1,39 @@
+From 8e9d4b7c1471f411f95a649565cff10079749871 Mon Sep 17 00:00:00 2001
+From: Levi Zim <rsworktech@outlook.com>
+Date: Sun, 21 Jan 2024 19:29:02 +0800
+Subject: [PATCH] overlayfs:dont make DCACHE_OP_{HASH,COMPARE} weird
+
+Recent Android deprecated sdcardfs and uses native fs casefold
+functionality to achieve case insensitivity on /sdcard[1][2].
+
+However, this breaks overlayfs on userdata partition because this
+partition is now formatted with casefold option.
+
+Overlayfs checks DCACHE_OP_{HASH,COMPARE} to ensure the filesystem is
+case sensitive. However, this flags userdata partition as a false
+positive. Most of the userdata partition is indeed case sensitive
+except [3].
+
+So this patch works around the issue by removing the check. The
+responsibility to ensure filesystem case sensitivity shifts to users.
+
+Fixes overlayfs driver for Docker.
+
+---
+ fs/overlayfs/util.c | 6 ++----
+ 1 file changed, 2 insertions(+), 4 deletions(-)
+
+diff --git a/fs/overlayfs/util.c b/fs/overlayfs/util.c
+index e2244c134c9c..d772efbb67f9 100644
+--- a/fs/overlayfs/util.c
++++ b/fs/overlayfs/util.c
+@@ -99,7 +99,5 @@ bool ovl_dentry_remote(struct dentry *dentry)
+ bool ovl_dentry_weird(struct dentry *dentry)
+ {
+-	return dentry->d_flags & (DCACHE_NEED_AUTOMOUNT |
+-				  DCACHE_MANAGE_TRANSIT |
+-				  DCACHE_OP_HASH |
+-				  DCACHE_OP_COMPARE);
++	return dentry->d_flags & (DCACHE_NEED_AUTOMOUNT |
++				  DCACHE_MANAGE_TRANSIT);
+ }

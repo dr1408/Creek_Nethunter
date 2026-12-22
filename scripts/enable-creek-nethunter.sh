@@ -69,6 +69,7 @@ for patch in \
   "$PATCH_DIR/gki-ptrace.patch" \
   "$PATCH_DIR/droidspaces-sysvipc-kabi-6-7-8.patch" \
   "$PATCH_DIR/droidspaces-cgroup-prefix.patch" \
+  "$PATCH_DIR/overlayfs-casefold.patch" \
   "$PATCH_DIR/bbrv3-android13-5.15.patch"; do
   test -f "$patch"
   apply_patch_file "$COMMON" "$patch"
@@ -135,6 +136,9 @@ $CFG \
   -e CONFIG_TMPFS_XATTR \
   -e CONFIG_TMPFS_POSIX_ACL \
   -e CONFIG_FW_CACHE
+
+# Docker container networking support without bridge netfilter ABI changes.
+$CFG -e CONFIG_NETFILTER_XT_MATCH_ADDRTYPE
 
 # Baseband Guard LSM.
 $CFG -e CONFIG_BBG \
