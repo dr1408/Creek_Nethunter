@@ -137,7 +137,7 @@ define build_gap_module
 	done
 	$(MAKE) -C $(VENDOR_KERNEL_SRC) M=$(2) $(COMMON_ARGS) $(3) INSTALL_MOD_PATH=$(INSTALL_MOD_PATH) INSTALL_MOD_DIR=extra/creek-gap/$(1) modules_install
 	@set -e; for mod in $(4); do \
-	  test -n "$$(find "$(INSTALL_MOD_PATH)/lib/modules" -type f -path "*/extra/creek-gap/$(1)/$$mod.ko" -print -quit)" || { echo "[creek] $(1) did not stage $$mod.ko in extra/creek-gap/$(1)" >&2; exit 1; }; \
+	  test -n "$$(find "$(INSTALL_MOD_PATH)/lib/modules" -type f -path "*/extra/creek-gap/$(1)/*" -name "$$mod.ko" -print -quit)" || { echo "[creek] $(1) did not stage $$mod.ko under extra/creek-gap/$(1)" >&2; exit 1; }; \
 	done
 endef
 
