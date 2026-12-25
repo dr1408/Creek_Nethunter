@@ -112,11 +112,18 @@ jobs:
           echo "Synced projects:"
           repo list | sort
 
-      - name: Fetch pinned non-WLAN Creek module-gap sources
+      - name: Stage repository-owned non-WLAN Creek module-gap sources
         shell: bash
         run: |
           set -euo pipefail
           "${GITHUB_WORKSPACE}/scripts/fetch-creek-gap-sources.sh" "$WORK/creek-module-gap"
+
+      - name: Prepare legacy include paths for Creek gap modules
+        shell: bash
+        run: |
+          set -euo pipefail
+          "${GITHUB_WORKSPACE}/scripts/prepare-creek-gap-links.sh" \
+            "$CREEK_GAP_SRC" "$KP" "$WORK"
 
       - name: Prepare Creek stock layout
         shell: bash
@@ -137,6 +144,12 @@ jobs:
           echo "Expected clang:"
           ls -d "$KP/prebuilts/clang/host/linux-x86"/clang-r*/bin/clang
           "$KP/prebuilts/clang/host/linux-x86/clang-r450784e/bin/clang" --version | head -n1
+
+      - name: Integrate MI UFS into ufs_qcom
+        shell: bash
+        run: |
+          set -euo pipefail
+          "${GITHUB_WORKSPACE}/scripts/integrate-creek-mi-ufs.sh" "$CREEK_GAP_SRC" "$KP"
 
       - name: Build stock Creek kernel/images
         shell: bash

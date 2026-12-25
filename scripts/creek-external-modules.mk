@@ -16,8 +16,6 @@ VENDOR_KERNEL_SRC := $(if $(findstring /msm-kernel,$(KERNEL_SRC)),$(KERNEL_SRC),
 KP := $(abspath $(VENDOR_KERNEL_SRC)/..)
 WLAN_PLATFORM := $(KP)/vendor/qcom/opensource/wlan/platform
 WLAN_QCACLD := $(KP)/vendor/qcom/opensource/wlan/qcacld-3.0
-DISPLAY_ROOT := $(KP)/vendor/qcom/opensource/display-drivers
-DISPLAY := $(DISPLAY_ROOT)/msm
 CAMERA := $(KP)/vendor/qcom/opensource/camera-kernel
 AUDIO := $(KP)/vendor/qcom/opensource/audio-kernel
 NETHUNTER_DIR := $(KP)/nethunter-external
@@ -25,6 +23,8 @@ RTW88 := $(NETHUNTER_DIR)/rtw88
 RTW88_REVISION := a56bcd26e770257612a0803249cbd4095fc6feca
 RTL8XXXU := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/../rtl)
 GAP_SRC ?= $(if $(CREEK_GAP_SRC),$(CREEK_GAP_SRC),$(abspath $(KP)/../creek-module-gap/src))
+DISPLAY_ROOT := $(GAP_SRC)/display-drivers
+DISPLAY := $(DISPLAY_ROOT)/msm
 GAP_DATAIPA := $(GAP_SRC)/dataipa/drivers/platform/msm
 GAP_RMNET_CORE := $(GAP_SRC)/datarmnet/core
 GAP_RMNET_WLAN := $(GAP_SRC)/datarmnet-ext/wlan
@@ -47,7 +47,11 @@ DISPLAY_SYMVERS := $(O)/../vendor/qcom/opensource/display-drivers/Module.symvers
 # KBUILD_MIXED_TREE supplies the common GKI vmlinux symbols to this
 # vendor build. Do not pass vmlinux.symvers again: older Creek Kbuild then
 # sees every built-in export twice during modpost.
-COMMON_ARGS := ARCH=arm64 LLVM=1 KERNEL_SRC=$(VENDOR_KERNEL_SRC) O=$(O) KBUILD_MIXED_TREE=$(KBUILD_MIXED_TREE)
+# The matching Creek config disables CONFIG_WERROR because the BSP has
+# existing warnings under the pinned Clang. The stock-derived kernel config
+# keeps WERROR=y, so disable it only for these external-module invocations;
+# this does not change the kernel config or module ABI.
+COMMON_ARGS := ARCH=arm64 LLVM=1 KERNEL_SRC=$(VENDOR_KERNEL_SRC) O=$(O) KBUILD_MIXED_TREE=$(KBUILD_MIXED_TREE) CONFIG_WERROR=n
 
 # MiCode's blair GKI build passes this complete platform configuration to
 # both the platform modules and QCACLD through WLAN_PLATFORM_KBUILD_OPTIONS.
@@ -115,16 +119,18 @@ wlan-qcacld:
 		depmod -b "$(INSTALL_MOD_PATH)" "$$(basename "$$kdir")"; \
 	done
 
-# The MiCode display project root is a wrapper, not the external module Kbuild.
-# Its root Kbuild gates msm/ on CONFIG_DRM_MSM; build the module directory
-# directly, like the vendor's msm/Android.mk path, and provide DISPLAY_ROOT.
+# Creek's MiCode display checkout omits the MI display subtree required by
+# MI_DISPLAY_MODIFY. Use the pinned Creek-compatible display source fetched
+# with the module-gap snapshot; compile it against Creek's msm-kernel and GKI output.
+# Build the module directory directly and keep installation under the stock
+# vendor/qcom/opensource/display-drivers path.
 # MODPOST_WARN is temporary until the matching MMRM/SecureMSM Module.symvers
 # providers are integrated; missing build output itself must never be silent.
-display: gap-mmrm gap-securemsm
+display: gap-mmrm gap-securemsm gap-lct-tp
 	@echo "[creek] building display msm_drm from $(DISPLAY)"
-	$(MAKE) -C $(VENDOR_KERNEL_SRC) M=$(DISPLAY) $(COMMON_ARGS) DISPLAY_ROOT=$(DISPLAY_ROOT) MODNAME=msm_drm BOARD_PLATFORM=bengal CONFIG_DRM_MSM=m KBUILD_MODPOST_WARN=1 'KBUILD_EXTRA_SYMBOLS=$(GAP_MMRM)/Module.symvers $(GAP_SECUREMSM)/Module.symvers' modules
+	$(MAKE) -C $(VENDOR_KERNEL_SRC) M=$(DISPLAY) $(COMMON_ARGS) DISPLAY_ROOT=$(DISPLAY_ROOT) MODNAME=msm_drm BOARD_PLATFORM=bengal CONFIG_DRM_MSM=m KBUILD_MODPOST_WARN=1 'KBUILD_EXTRA_SYMBOLS=$(GAP_MMRM)/Module.symvers $(GAP_SECUREMSM)/Module.symvers $(GAP_LCT_TP)/Module.symvers' modules
 	@test -s "$(DISPLAY)/msm_drm.ko" || { echo "[creek] display target succeeded but msm_drm.ko was not produced" >&2; exit 1; }
-	$(MAKE) -C $(VENDOR_KERNEL_SRC) M=$(DISPLAY) $(COMMON_ARGS) DISPLAY_ROOT=$(DISPLAY_ROOT) MODNAME=msm_drm BOARD_PLATFORM=bengal CONFIG_DRM_MSM=m KBUILD_MODPOST_WARN=1 'KBUILD_EXTRA_SYMBOLS=$(GAP_MMRM)/Module.symvers $(GAP_SECUREMSM)/Module.symvers' INSTALL_MOD_PATH=$(INSTALL_MOD_PATH) INSTALL_MOD_DIR=extra/vendor/qcom/opensource/display-drivers modules_install
+	$(MAKE) -C $(VENDOR_KERNEL_SRC) M=$(DISPLAY) $(COMMON_ARGS) DISPLAY_ROOT=$(DISPLAY_ROOT) MODNAME=msm_drm BOARD_PLATFORM=bengal CONFIG_DRM_MSM=m KBUILD_MODPOST_WARN=1 'KBUILD_EXTRA_SYMBOLS=$(GAP_MMRM)/Module.symvers $(GAP_SECUREMSM)/Module.symvers $(GAP_LCT_TP)/Module.symvers' INSTALL_MOD_PATH=$(INSTALL_MOD_PATH) INSTALL_MOD_DIR=extra/vendor/qcom/opensource/display-drivers modules_install
 	@find "$(INSTALL_MOD_PATH)" -type f -path '*/extra/vendor/qcom/opensource/display-drivers/msm_drm.ko' -print -quit | grep -q . || { echo "[creek] msm_drm.ko was not staged" >&2; exit 1; }
 
 # Non-WLAN Creek module gap sources are pinned/sparsely fetched by the
@@ -147,8 +153,11 @@ gap-securemsm:
 gap-mmrm:
 	$(call build_gap_module,mmrm,$(GAP_MMRM),MMRM_ROOT=$(GAP_MMRM) CONFIG_MSM_MMRM=m,msm-mmrm mmrm_test_module)
 
+# Creek's Khaje target selects DATAIPADRVTOP's IPAv4 config, which leaves
+# IPA3_MHI_PRIME_MANAGER disabled. Do not force it on here: that would select
+# ipa_mpm.o in Kbuild while ipa_i.h still supplies its disabled-feature stubs.
 gap-dataipa:
-	$(call build_gap_module,dataipa,$(GAP_DATAIPA),CONFIG_IPA3=m CONFIG_GSI=m CONFIG_IPA_CLIENTS_MANAGER=m CONFIG_RNDIS_IPA=m CONFIG_IPA_WDI_UNIFIED_API=y CONFIG_RMNET_IPA3=y CONFIG_IPA3_MHI_PRIME_MANAGER=y CONFIG_IPA3_REGDUMP=y CONFIG_IPA3_REGDUMP_IPA_5_5=y,ipam ipanetm ipa_clientsm rndisipam gsim)
+	$(call build_gap_module,dataipa,$(GAP_DATAIPA),CONFIG_IPA3=m CONFIG_GSI=m CONFIG_IPA_CLIENTS_MANAGER=m CONFIG_RNDIS_IPA=m CONFIG_IPA_WDI_UNIFIED_API=y CONFIG_RMNET_IPA3=y,ipam ipanetm ipa_clientsm rndisipam gsim)
 
 gap-rmnet-core: gap-dataipa
 	$(call build_gap_module,rmnet-core,$(GAP_RMNET_CORE),KBUILD_EXTRA_SYMBOLS=$(GAP_DATAIPA)/Module.symvers,rmnet_core rmnet_ctl)
@@ -183,6 +192,9 @@ gap-xiaomi-hw:
 	$(call build_gap_module,swinfo,$(GAP_XIAOMI_HW)/swinfo,,swinfo)
 
 gap-mi-memory:
+	@grep -Eq '(^|[[:space:]])get_ufs_data([[:space:]]|$$)' "$(O)/Module.symvers" || { \
+		echo "[creek] get_ufs_data is absent from $(O)/Module.symvers; MI UFS was not exported by ufs_qcom" >&2; exit 1; \
+	}
 	$(call build_gap_module,mi-memory,$(GAP_MI_MEMORY),,mi_memory)
 
 gap-mi-thermal:

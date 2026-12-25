@@ -1,0 +1,1 @@
+../../kernel/drivers/thermal/thermal_core.h

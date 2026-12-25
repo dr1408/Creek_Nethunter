@@ -1,0 +1,12 @@
+#
+# Unisoc touchscreen (NEW )configuration
+#
+
+config UNISOC_TOUCHSCREEN
+	tristate "Enable unisoc touchscreen"
+	default n
+	help
+		This is support unisoc touchscreen.
+		If you say m here, you will use unisoc touchscreen.
+		If you say n here, unisoc touchscreen will not be used
+		Default: n (disable)
