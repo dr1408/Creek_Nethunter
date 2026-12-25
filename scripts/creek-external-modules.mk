@@ -16,13 +16,31 @@ VENDOR_KERNEL_SRC := $(if $(findstring /msm-kernel,$(KERNEL_SRC)),$(KERNEL_SRC),
 KP := $(abspath $(VENDOR_KERNEL_SRC)/..)
 WLAN_PLATFORM := $(KP)/vendor/qcom/opensource/wlan/platform
 WLAN_QCACLD := $(KP)/vendor/qcom/opensource/wlan/qcacld-3.0
-DISPLAY := $(KP)/vendor/qcom/opensource/display-drivers
+DISPLAY_ROOT := $(KP)/vendor/qcom/opensource/display-drivers
+DISPLAY := $(DISPLAY_ROOT)/msm
 CAMERA := $(KP)/vendor/qcom/opensource/camera-kernel
 AUDIO := $(KP)/vendor/qcom/opensource/audio-kernel
 NETHUNTER_DIR := $(KP)/nethunter-external
 RTW88 := $(NETHUNTER_DIR)/rtw88
 RTW88_REVISION := a56bcd26e770257612a0803249cbd4095fc6feca
 RTL8XXXU := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/../rtl)
+GAP_SRC ?= $(if $(CREEK_GAP_SRC),$(CREEK_GAP_SRC),$(abspath $(KP)/../creek-module-gap/src))
+GAP_DATAIPA := $(GAP_SRC)/dataipa/drivers/platform/msm
+GAP_RMNET_CORE := $(GAP_SRC)/datarmnet/core
+GAP_RMNET_WLAN := $(GAP_SRC)/datarmnet-ext/wlan
+GAP_SECUREMSM := $(GAP_SRC)/securemsm-kernel
+GAP_MMRM := $(GAP_SRC)/mmrm-driver
+GAP_VIDEO := $(GAP_SRC)/video-clo
+GAP_BT := $(GAP_SRC)/bt-kernel
+GAP_KGSL := $(GAP_SRC)/kgsl-clo
+GAP_LCT_TP := $(GAP_SRC)/touchscreen/lct_tp
+GAP_XIAOMI_TP := $(GAP_SRC)/xiaomi-touch
+GAP_NT36672 := $(GAP_SRC)/nt36xxx-spi
+GAP_TD4376 := $(GAP_SRC)/td4376-spi
+GAP_XIAOMI_HW := $(GAP_SRC)/xiaomi-hw
+GAP_MI_MEMORY := $(GAP_SRC)/kernel/drivers/misc/mi-memory
+GAP_MI_THERMAL := $(GAP_SRC)/kernel/drivers/thermal
+GAP_MILLET := $(GAP_SRC)/kernel/drivers/mihw/millet
 
 WLAN_PLATFORM_SYMVERS := $(WLAN_PLATFORM)/Module.symvers
 DISPLAY_SYMVERS := $(O)/../vendor/qcom/opensource/display-drivers/Module.symvers
@@ -45,14 +63,14 @@ WLAN_QCACLD_KCONFIG := CONFIG_IPA_WDI_UNIFIED_API=y CONFIG_REMOVE_PKT_LOG=n CONF
 WLAN_QCACLD_KCFLAGS := KCFLAGS=-Wno-macro-redefined\ -DCFG80211_SINGLE_NETDEV_MULTI_LINK_SUPPORT=1\ -DCONFIG_IPA_WDI_UNIFIED_API=1\ -include\ $(WLAN_QCACLD)/configs/default_config.h\ -include\ $(WLAN_QCACLD)/configs/creek_blair_gki_autoconf.h\ -include\ $(WLAN_QCACLD)/configs/config_to_feature.h
 
 
-.PHONY: all wlan-platform wlan-qcacld display camera audio rtw88 rtl8xxxu external-dt
+.PHONY: all wlan-platform wlan-qcacld display camera audio rtw88 rtl8xxxu external-dt creek-gap-modules gap-securemsm gap-mmrm gap-dataipa gap-rmnet-core gap-rmnet-wlan gap-video gap-bt gap-kgsl gap-lct-tp gap-xiaomi-tp gap-nt36672 gap-td4376 gap-xiaomi-hw gap-mi-memory gap-mi-thermal gap-millet
 # Every external module re-enters the same msm-kernel O= directory. Parallel
 # recursive Kbuild invocations race while generating shared kernel files.
-.NOTPARALLEL: all wlan-platform wlan-qcacld display camera audio rtw88 rtl8xxxu external-dt
+.NOTPARALLEL: all wlan-platform wlan-qcacld display camera audio rtw88 rtl8xxxu external-dt creek-gap-modules gap-securemsm gap-mmrm gap-dataipa gap-rmnet-core gap-rmnet-wlan gap-video gap-bt gap-kgsl gap-lct-tp gap-xiaomi-tp gap-nt36672 gap-td4376 gap-xiaomi-hw gap-mi-memory gap-mi-thermal gap-millet
 ifeq ($(CREEK_BUILD_PROFILE),stock)
-all: wlan-platform wlan-qcacld display camera audio external-dt
+all: wlan-platform wlan-qcacld display camera audio creek-gap-modules external-dt
 else
-all: wlan-platform wlan-qcacld display camera audio rtw88 rtl8xxxu external-dt
+all: wlan-platform wlan-qcacld display camera audio creek-gap-modules rtw88 rtl8xxxu external-dt
 endif
 
 # Opt-in snapshot, before any external WLAN compilation. The workflow uploads
@@ -97,8 +115,83 @@ wlan-qcacld:
 		depmod -b "$(INSTALL_MOD_PATH)" "$$(basename "$$kdir")"; \
 	done
 
-display:
-	$(call build_module,display,$(DISPLAY),../vendor/qcom/opensource/display-drivers,MODNAME=msm_drm BOARD_PLATFORM=bengal,vendor/qcom/opensource/display-drivers)
+# The MiCode display project root is a wrapper, not the external module Kbuild.
+# Its root Kbuild gates msm/ on CONFIG_DRM_MSM; build the module directory
+# directly, like the vendor's msm/Android.mk path, and provide DISPLAY_ROOT.
+# MODPOST_WARN is temporary until the matching MMRM/SecureMSM Module.symvers
+# providers are integrated; missing build output itself must never be silent.
+display: gap-mmrm gap-securemsm
+	@echo "[creek] building display msm_drm from $(DISPLAY)"
+	$(MAKE) -C $(VENDOR_KERNEL_SRC) M=$(DISPLAY) $(COMMON_ARGS) DISPLAY_ROOT=$(DISPLAY_ROOT) MODNAME=msm_drm BOARD_PLATFORM=bengal CONFIG_DRM_MSM=m KBUILD_MODPOST_WARN=1 'KBUILD_EXTRA_SYMBOLS=$(GAP_MMRM)/Module.symvers $(GAP_SECUREMSM)/Module.symvers' modules
+	@test -s "$(DISPLAY)/msm_drm.ko" || { echo "[creek] display target succeeded but msm_drm.ko was not produced" >&2; exit 1; }
+	$(MAKE) -C $(VENDOR_KERNEL_SRC) M=$(DISPLAY) $(COMMON_ARGS) DISPLAY_ROOT=$(DISPLAY_ROOT) MODNAME=msm_drm BOARD_PLATFORM=bengal CONFIG_DRM_MSM=m KBUILD_MODPOST_WARN=1 'KBUILD_EXTRA_SYMBOLS=$(GAP_MMRM)/Module.symvers $(GAP_SECUREMSM)/Module.symvers' INSTALL_MOD_PATH=$(INSTALL_MOD_PATH) INSTALL_MOD_DIR=extra/vendor/qcom/opensource/display-drivers modules_install
+	@find "$(INSTALL_MOD_PATH)" -type f -path '*/extra/vendor/qcom/opensource/display-drivers/msm_drm.ko' -print -quit | grep -q . || { echo "[creek] msm_drm.ko was not staged" >&2; exit 1; }
+
+# Non-WLAN Creek module gap sources are pinned/sparsely fetched by the
+# workflow. Build these against Creek's exact O= tree, never with donor .kos.
+define build_gap_module
+	@echo "[creek] building missing-module group $(1)"
+	$(MAKE) -C $(VENDOR_KERNEL_SRC) M=$(2) $(COMMON_ARGS) $(3) modules
+	@set -e; for mod in $(4); do \
+	  test -n "$$(find "$(2)" -type f -name "$$mod.ko" -print -quit)" || { echo "[creek] $(1) did not produce $$mod.ko" >&2; exit 1; }; \
+	done
+	$(MAKE) -C $(VENDOR_KERNEL_SRC) M=$(2) $(COMMON_ARGS) $(3) INSTALL_MOD_PATH=$(INSTALL_MOD_PATH) INSTALL_MOD_DIR=extra/creek-gap/$(1) modules_install
+	@set -e; for mod in $(4); do \
+	  test -n "$$(find "$(INSTALL_MOD_PATH)/lib/modules" -type f -path "*/extra/creek-gap/$(1)/$$mod.ko" -print -quit)" || { echo "[creek] $(1) did not stage $$mod.ko in extra/creek-gap/$(1)" >&2; exit 1; }; \
+	done
+endef
+
+gap-securemsm:
+	$(call build_gap_module,securemsm,$(GAP_SECUREMSM),SSG_MODULE_ROOT=$(GAP_SECUREMSM) CONFIG_QSEECOM=m CONFIG_QCOM_SMCINVOKE=m CONFIG_QTI_TZ_LOG=m CONFIG_CRYPTO_DEV_QCEDEV=m CONFIG_CRYPTO_DEV_QCRYPTO=m CONFIG_HW_RANDOM_MSM_LEGACY=m CONFIG_HDCP_QSEECOM=m,qseecom_dlkm smcinvoke_dlkm tz_log_dlkm qce50_dlkm qcedev-mod_dlkm qcrypto-msm_dlkm qrng_dlkm hdcp_qseecom_dlkm)
+
+gap-mmrm:
+	$(call build_gap_module,mmrm,$(GAP_MMRM),MMRM_ROOT=$(GAP_MMRM) CONFIG_MSM_MMRM=m,msm-mmrm mmrm_test_module)
+
+gap-dataipa:
+	$(call build_gap_module,dataipa,$(GAP_DATAIPA),CONFIG_IPA3=m CONFIG_GSI=m CONFIG_IPA_CLIENTS_MANAGER=m CONFIG_RNDIS_IPA=m CONFIG_IPA_WDI_UNIFIED_API=y CONFIG_RMNET_IPA3=y CONFIG_IPA3_MHI_PRIME_MANAGER=y CONFIG_IPA3_REGDUMP=y CONFIG_IPA3_REGDUMP_IPA_5_5=y,ipam ipanetm ipa_clientsm rndisipam gsim)
+
+gap-rmnet-core: gap-dataipa
+	$(call build_gap_module,rmnet-core,$(GAP_RMNET_CORE),KBUILD_EXTRA_SYMBOLS=$(GAP_DATAIPA)/Module.symvers,rmnet_core rmnet_ctl)
+
+gap-rmnet-wlan: gap-rmnet-core
+	$(call build_gap_module,rmnet-wlan,$(GAP_RMNET_WLAN),CONFIG_RMNET_WLAN=m KBUILD_EXTRA_SYMBOLS=$(GAP_RMNET_CORE)/Module.symvers,rmnet_wlan)
+
+gap-video: gap-mmrm
+	$(call build_gap_module,video,$(GAP_VIDEO),VIDEO_ROOT=$(GAP_VIDEO) KBUILD_EXTRA_SYMBOLS=$(GAP_MMRM)/Module.symvers,msm_video)
+
+gap-bt:
+	$(call build_gap_module,bt,$(GAP_BT),BT_ROOT=$(GAP_BT) CONFIG_MSM_BT_POWER=m CONFIG_BTFM_SLIM=m CONFIG_I2C_RTC6226_QCA=m KBUILD_MODPOST_WARN=1,btpower bt_fm_slim radio-i2c-rtc6226-qca)
+
+gap-kgsl:
+	$(call build_gap_module,kgsl,$(GAP_KGSL),KGSL_PATH=$(GAP_KGSL) KDIR=$(VENDOR_KERNEL_SRC) KERNEL_SRC=$(VENDOR_KERNEL_SRC),msm_kgsl)
+
+gap-lct-tp:
+	$(call build_gap_module,lct-tp,$(GAP_LCT_TP),,lct_tp)
+
+gap-xiaomi-tp: gap-lct-tp
+	$(call build_gap_module,xiaomi-tp,$(GAP_XIAOMI_TP),,xiaomi_tp)
+
+gap-nt36672: gap-lct-tp gap-xiaomi-tp
+	$(call build_gap_module,nt36672,$(GAP_NT36672),KBUILD_MODPOST_WARN=1 'KBUILD_EXTRA_SYMBOLS=$(GAP_XIAOMI_TP)/Module.symvers $(GAP_LCT_TP)/Module.symvers',nt36672s_spi)
+
+gap-td4376: gap-lct-tp gap-xiaomi-tp
+	$(call build_gap_module,td4376,$(GAP_TD4376),'KBUILD_EXTRA_SYMBOLS=$(GAP_LCT_TP)/Module.symvers $(GAP_XIAOMI_TP)/Module.symvers',td4376_spi)
+
+gap-xiaomi-hw:
+	$(call build_gap_module,hardwareinfo,$(GAP_XIAOMI_HW)/hardwareinfo,,hardwareinfo)
+	$(call build_gap_module,bootinfo,$(GAP_XIAOMI_HW)/bootinfo,,bootinfo)
+	$(call build_gap_module,swinfo,$(GAP_XIAOMI_HW)/swinfo,,swinfo)
+
+gap-mi-memory:
+	$(call build_gap_module,mi-memory,$(GAP_MI_MEMORY),,mi_memory)
+
+gap-mi-thermal:
+	$(call build_gap_module,mi-thermal,$(GAP_MI_THERMAL),CONFIG_MI_THERMAL_INTERFACE=m,mi_thermal_interface)
+
+gap-millet:
+	$(call build_gap_module,millet,$(GAP_MILLET),,binder_gki millet_binder millet_core millet_hs millet_oem_cgroup millet_pkg millet_sig)
+
+creek-gap-modules: gap-securemsm gap-mmrm gap-rmnet-wlan gap-video gap-bt gap-kgsl gap-nt36672 gap-td4376 gap-xiaomi-hw gap-mi-memory gap-mi-thermal gap-millet
 
 camera:
 	$(call build_module,camera,$(CAMERA),../vendor/qcom/opensource/camera-kernel,MODNAME=camera BOARD_PLATFORM=bengal CAMERA_KERNEL_ROOT=$(CAMERA) KERNEL_ROOT=$(KERNEL_SRC),vendor/qcom/opensource/camera-kernel)

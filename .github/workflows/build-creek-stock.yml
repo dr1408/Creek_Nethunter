@@ -43,6 +43,7 @@ jobs:
       KERNEL_CMDLINE_CONSOLE_AUTO: "0"
       EXT_MODULES_MAKEFILE: ${{ github.workspace }}/scripts/creek-external-modules.mk
       CREEK_DIST_DIR: ${{ github.workspace }}/out/dist
+      CREEK_GAP_SRC: ${{ github.workspace }}/work/creek-module-gap/src
       CREEK_INJECTION_DEBUG: ${{ inputs.profile == 'nethunter' && '1' || '0' }}
       CREEK_WLAN_BASELINE_DIR: ${{ inputs.profile == 'nethunter' && format('{0}/wlan-baseline', github.workspace) || '' }}
       # Stock first-stage module lists; all other built modules go to vendor_dlkm.
@@ -110,6 +111,12 @@ jobs:
           repo sync -c --no-clone-bundle --no-tags --optimized-fetch --fail-fast -j2
           echo "Synced projects:"
           repo list | sort
+
+      - name: Fetch pinned non-WLAN Creek module-gap sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          "${GITHUB_WORKSPACE}/scripts/fetch-creek-gap-sources.sh" "$WORK/creek-module-gap"
 
       - name: Prepare Creek stock layout
         shell: bash
