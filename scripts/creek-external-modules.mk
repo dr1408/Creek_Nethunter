@@ -199,6 +199,16 @@ gap-mi-memory:
 
 gap-mi-thermal:
 	$(call build_gap_module,mi-thermal,$(GAP_MI_THERMAL),CONFIG_MI_THERMAL_INTERFACE=m,mi_thermal_interface)
+	@set -e; \
+	for kdir in "$(INSTALL_MOD_PATH)"/lib/modules/*; do \
+	  [ -d "$$kdir" ] || continue; \
+	  dir="$$kdir/extra/creek-gap/mi-thermal"; \
+	  [ -d "$$dir" ] || continue; \
+	  find "$$dir" -type f -name '*.ko' ! -name 'mi_thermal_interface.ko' -delete; \
+	  if [ -f "$$kdir/modules.order" ]; then \
+	    sed -i -E '/extra\/creek-gap\/mi-thermal\/.*\.ko$$/ {/mi_thermal_interface\.ko$$/!d;}' "$$kdir/modules.order"; \
+	  fi; \
+	done
 
 gap-millet:
 	$(call build_gap_module,millet,$(GAP_MILLET),,binder_gki millet_binder millet_core millet_hs millet_oem_cgroup millet_pkg millet_sig)

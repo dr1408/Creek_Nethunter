@@ -169,6 +169,7 @@ from pathlib import Path
 
 p = Path(sys.argv[1])
 s = p.read_text()
+path_fix_already_present = "creek_modules_list_order_path_fix_v2" in s
 if "creek_stock_dlkm_exact_v1" not in s:
     old = '''  create_modules_staging "${VENDOR_DLKM_MODULES_LIST}" "${MODULES_STAGING_DIR}" \\
     "${VENDOR_DLKM_STAGING_DIR}" "${VENDOR_DLKM_MODULES_BLOCKLIST}"'''
@@ -189,9 +190,6 @@ if "creek_stock_dlkm_exact_v1" not in s:
     if old not in s:
         raise SystemExit('unexpected vendor_boot exclusion in build_utils.sh')
     s = s.replace(old, new, 1)
-if "creek_modules_list_order_path_fix_v2" in s:
-    p.write_text(s)
-    raise SystemExit(0)
 
 block_start = s.index("    local modules_list_filter=$(mktemp)")
 block_end = s.index("  if [ -n \"${modules_blocklist_file}\" ]", block_start)
@@ -266,6 +264,43 @@ new = """    local modules_list_filter=$(mktemp)
 
 """
 s = s[:block_start] + new + s[block_end:]
+
+# NetHunter builds do not provide an explicit vendor_dlkm list.  The Creek
+# charger policy Makefile declares these two modules through ../common, and
+# that form can leave them out of the path-qualified modules.order even though
+# Kbuild compiled and installed the .ko files.  Preserve them before the
+# TRIM_UNUSED_MODULES pass, but only for the NetHunter vendor_dlkm staging
+# tree.  Stock already supplies an authoritative vendor_dlkm list.
+if "creek_nethunter_keep_lc_charger_modules_v1" not in s:
+    marker = '  if [ -n "${modules_blocklist_file}" ]; then\n'
+    insert = '''  # creek_nethunter_keep_lc_charger_modules_v1: the charger policy
+  # Makefile emits lc_notify/lc_voter from ../common.  They can be present in
+  # staging but absent from modules.order, so TRIM_UNUSED_MODULES would delete
+  # them before NetHunter's automatic vendor_dlkm inventory is generated.
+  if [[ "${CREEK_BUILD_PROFILE:-}" = "nethunter" &&
+        "${dest_stage:-}" = "${VENDOR_DLKM_STAGING_DIR:-}" ]]; then
+    for required_module in lc_notify.ko lc_voter.ko; do
+      required_path=$(cd "${dest_dir}" &&
+        find kernel extra -type f -name "${required_module}" -printf '%p\\n' 2>/dev/null | head -n 1)
+      if [[ -z "${required_path}" ]]; then
+        echo "NetHunter required charger module is missing from staging: ${required_module}" >&2
+        exit 1
+      fi
+      if ! awk -F/ -v name="${required_module}" '$NF == name { found=1 } END { exit !found }' \\
+          "${dest_dir}/modules.order"; then
+        printf '%s\\n' "${required_path}" >> "${dest_dir}/modules.order"
+      fi
+    done
+  fi
+
+'''
+    if marker not in s:
+        raise SystemExit('unexpected modules blocklist location in build_utils.sh')
+    s = s.replace(marker, insert + marker, 1)
+
+if path_fix_already_present:
+    p.write_text(s)
+    raise SystemExit(0)
 
 trim_start = s.index('        find . -type f -name \'*.ko\' -printf "%f\\n" > modules.name.full')
 trim_end = s.index('        # This is done to insert escaped directory boundary', trim_start)

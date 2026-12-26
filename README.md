@@ -13,7 +13,7 @@ The **Build Creek Kernel** workflow has a `profile` choice:
 
 Both profiles retain the Creek source-layout and module-packaging fixes. The
 `stock` profile is a source-based rebuild, not a byte-identical stock image;
-the module-placement report shows remaining differences from the device.
+its module inventory and final partition placement are checked against stock.
 
 GitHub Actions builder for the Redmi/Xiaomi Creek stock GKI mixed build.
 
@@ -25,62 +25,30 @@ It uses:
 - The stock Creek vendor_boot module lists captured from the device.
 - The qcacld monitor-mode/frame-injection port, applied after source sync.
 
-The workflow builds `boot.img`, `vendor_boot.img`, `vendor_dlkm.img`,
-`system_dlkm.img`, DTB/DTBO outputs, and all Xiaomi external modules. It also
-runs a placement check and uploads the build log and module-placement report.
+The workflow builds the kernel `Image`, converts `vendor_dlkm` to the device's
+EROFS layout, and creates a profile-specific AnyKernel3 ZIP. The ZIP contains
+`Image` and `vendor_dlkm.img`; its installer runs `split_boot`, `flash_boot`,
+and `flash_generic vendor_dlkm`. It intentionally leaves the stock
+`vendor_boot` partition untouched. The workflow also uploads the build log,
+EROFS conversion report, SHA256SUMS, and module-placement report.
 
 The stock module lists are under `stock-modules/`. Modules selected by the
 vendor_boot lists are staged for first-stage loading; remaining built modules
 are placed in vendor_dlkm by the Xiaomi build system. A stock vendor_boot
 image itself is not committed to this repository.
 
-## Stock module-placement differences
+## Stock module placement
 
-The workflow compares stock module-list entries with built module basenames
-and generated load lists. The latest completed comparison reports **40 unique
-stock module names missing from the build** (52 partition entries, since some
-modules are required by multiple partitions). These are report findings, not
-proof that a module's source is unavailable or that the final image is
-otherwise unusable. The workflow reports the differences but does not fail
-solely because stock modules are absent.
+The stock profile compares stock module-list entries with built module
+basenames and generated load lists. It then converts the raw Xiaomi
+`vendor_dlkm` output to EROFS, flattens `lib/modules/<release>` to the device's
+flat `lib/modules` layout, and keeps exactly the stock `vendor_dlkm` inventory.
+The completed exact-placement check must report zero missing and zero extra
+entries. The NetHunter profile keeps the stock inventory plus explicitly
+declared NetHunter modules.
 
-The report preserves the missing names per partition and also prints the
-deduplicated overall list. Per-partition counts from that run:
-
-- `vendor_boot`: 6
-- `vendor_boot_recovery`: 10
-- `vendor_dlkm`: 36
-- `system_dlkm`: 0
-
-Names reported by the latest run, grouped by required partition:
-
-```text
-vendor_boot:
-  bootinfo.ko mi_memory.ko mi_thermal_interface.ko qrng_dlkm.ko
-  qseecom_dlkm.ko swinfo.ko
-
-vendor_boot_recovery:
-  bootinfo.ko hdcp_qseecom_dlkm.ko lct_tp.ko mi_memory.ko
-  mi_thermal_interface.ko msm-mmrm.ko msm_drm.ko qseecom_dlkm.ko
-  smcinvoke_dlkm.ko swinfo.ko
-
-vendor_dlkm:
-  binder_gki.ko bt_fm_slim.ko btpower.ko gsim.ko hardwareinfo.ko
-  hdcp_qseecom_dlkm.ko ipa_clientsm.ko ipam.ko ipanetm.ko lct_tp.ko
-  millet_binder.ko millet_core.ko millet_hs.ko millet_oem_cgroup.ko
-  millet_pkg.ko millet_sig.ko mmrm_test_module.ko msm-mmrm.ko msm_drm.ko
-  msm_kgsl.ko msm_video.ko nt36672s_spi.ko qce50_dlkm.ko qcedev-mod_dlkm.ko
-  qcrypto-msm_dlkm.ko qrng_dlkm.ko qseecom_dlkm.ko radio-i2c-rtc6226-qca.ko
-  rmnet_core.ko rmnet_ctl.ko rmnet_wlan.ko rndisipam.ko smcinvoke_dlkm.ko
-  td4376_spi.ko tz_log_dlkm.ko xiaomi_tp.ko
-
-system_dlkm:
-  (none)
-```
-
-Use the `module-placement.txt` report attached to the relevant workflow run
-for the current names; these counts can change with source/config updates. The
-`generated vendor_boot/vendor_dlkm overlap` check is a separate placement
-collision check and is not the deduplication count for missing modules. The
-comparison uses basenames/load lists, not final image contents or binary
-identity.
+Use the `module-placement.txt` and `vendor-dlkm-erofs.txt` reports attached to
+the relevant workflow run for the current names. The generated
+`vendor_boot/vendor_dlkm` overlap check is a separate placement collision
+check. The comparison uses basenames/load lists and the EROFS conversion check
+also verifies the final filesystem layout.
