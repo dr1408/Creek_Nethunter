@@ -45,6 +45,8 @@ for i in "${!sections[@]}"; do
   fi
 done
 
+comm -12 "$tmp/vendor_boot.stock" "$tmp/vendor_dlkm.stock" > "$tmp/stock-overlap"
+
 # Summarize missing modules across all stock partitions. Per-partition lists
 # intentionally remain authoritative; the union avoids double-counting names
 # that are required by more than one partition.
@@ -103,6 +105,8 @@ mkdir -p "$(dirname "$REPORT")" "$DIST"
     comm -12 "$tmp/vendor_boot.generated" "$tmp/vendor_dlkm.generated" > "$tmp/overlap"
     cat "$tmp/overlap"
     echo "overlap_count=$(wc -l < "$tmp/overlap")"
+    echo 'stock_expected_overlap:'
+    cat "$tmp/stock-overlap"
   fi
 } > "$REPORT"
 
@@ -116,10 +120,23 @@ for section in "${sections[@]}"; do
     exit 1
   fi
 done
-if [ -s "$tmp/overlap" ]; then
-  echo 'generated vendor_boot/vendor_dlkm overlap detected' >&2
-  cat "$tmp/overlap" >&2
+cat "$REPORT"
+if [ -f "$tmp/overlap" ] && [ -n "$(comm -23 "$tmp/overlap" "$tmp/stock-overlap")" ]; then
+  echo 'unexpected vendor_boot/vendor_dlkm overlap detected' >&2
+  comm -23 "$tmp/overlap" "$tmp/stock-overlap" >&2
   exit 1
 fi
+if [ "${CREEK_STOCK_DLKM_EXACT:-0}" = 1 ]; then
+  for section in "${sections[@]}"; do
+    if [ ! -f "$tmp/$section.generated" ] || [ -s "$tmp/$section.missing-build" ] ||
+       [ -s "$tmp/$section.missing-load" ] || [ -s "$tmp/$section.extra-load" ]; then
+      echo "stock $section module inventory/placement differs from the stock list" >&2
+      exit 1
+    fi
+  done
+  if ! cmp -s "$tmp/overlap" "$tmp/stock-overlap"; then
+    echo 'stock cross-partition overlap is missing or incomplete' >&2
+    exit 1
+  fi
+fi
 echo 'Module inventory comparison completed'
-cat "$REPORT"

@@ -49,6 +49,10 @@ jobs:
       # Stock first-stage module lists; all other built modules go to vendor_dlkm.
       MODULES_LIST: ${{ github.workspace }}/stock-modules/vendor_boot.modules.load
       MODULES_RECOVERY_LIST: ${{ github.workspace }}/stock-modules/vendor_boot.modules.load.recovery
+      # Stock packaging must use the stock 267-name DLKM inventory. The
+      # vendor_boot list intentionally shares qseecom/qrng with this list.
+      CREEK_STOCK_DLKM_EXACT: ${{ inputs.profile == 'stock' && '1' || '0' }}
+      VENDOR_DLKM_MODULES_LIST: ${{ inputs.profile == 'stock' && format('{0}/stock-modules/vendor_dlkm.modules.load', github.workspace) || '' }}
       BUILD_VENDOR_BOOT_IMG: "1"
       VENDOR_RAMDISK_BINARY: ${{ github.workspace }}/stock-modules/vendor_boot.ramdisk.lz4
     steps:

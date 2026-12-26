@@ -143,6 +143,22 @@ fi
 # build.sh sources ${ROOT_DIR}/build/build_utils.sh. Some trees expose build.sh
 # through symlinks, so patch both the sourced path and the resolved-neighbor path
 # when present.
+# MiCode's build.config.msm.common replaces an inherited MODULES_LIST with its
+# older modules.list.creek. Preserve the workflow's stock vendor_boot list,
+# which also names the source-built module-gap modules.
+python3 - "$KERNEL/build.config.msm.common" <<'PY_MODULE_LIST'
+import sys
+from pathlib import Path
+
+p = Path(sys.argv[1])
+s = p.read_text()
+old = 'if [ -e "${KERNEL_DIR}/modules.list.${CONFIG_TARGET}" ]; then\n  MODULES_LIST=${KERNEL_DIR}/modules.list.${CONFIG_TARGET}\nfi'
+new = 'if [ -z "${MODULES_LIST:-}" ] && [ -e "${KERNEL_DIR}/modules.list.${CONFIG_TARGET}" ]; then\n  MODULES_LIST=${KERNEL_DIR}/modules.list.${CONFIG_TARGET}\nfi'
+if old in s:
+    p.write_text(s.replace(old, new, 1))
+elif new not in s:
+    raise SystemExit('unexpected MODULES_LIST assignment in build.config.msm.common')
+PY_MODULE_LIST
 for BUILD_UTILS in \
   "$ROOT/build/build_utils.sh" \
   "$(dirname "$REAL_BUILD_SH")/build_utils.sh"; do
@@ -153,7 +169,28 @@ from pathlib import Path
 
 p = Path(sys.argv[1])
 s = p.read_text()
+if "creek_stock_dlkm_exact_v1" not in s:
+    old = '''  create_modules_staging "${VENDOR_DLKM_MODULES_LIST}" "${MODULES_STAGING_DIR}" \\
+    "${VENDOR_DLKM_STAGING_DIR}" "${VENDOR_DLKM_MODULES_BLOCKLIST}"'''
+    new = '''  # creek_stock_dlkm_exact_v1: keep the stock basename load-list format.
+  # Do not pass -e to depmod: vendor_dlkm imports providers in vendor_boot.
+  if [ "${CREEK_STOCK_DLKM_EXACT:-0}" = 1 ]; then
+    create_modules_staging "${VENDOR_DLKM_MODULES_LIST}" "${MODULES_STAGING_DIR}" \\
+      "${VENDOR_DLKM_STAGING_DIR}" "${VENDOR_DLKM_MODULES_BLOCKLIST}" "" "" "" "${MODULES_LIST_ORDER}"
+  else
+    create_modules_staging "${VENDOR_DLKM_MODULES_LIST}" "${MODULES_STAGING_DIR}" \\
+      "${VENDOR_DLKM_STAGING_DIR}" "${VENDOR_DLKM_MODULES_BLOCKLIST}"
+  fi'''
+    if old not in s:
+        raise SystemExit('unexpected vendor_dlkm staging call in build_utils.sh')
+    s = s.replace(old, new, 1)
+    old = '  if [ -f ${DIST_DIR}/modules.load ]; then'
+    new = '  if [ -f ${DIST_DIR}/modules.load ] && [ "${CREEK_STOCK_DLKM_EXACT:-0}" != 1 ]; then'
+    if old not in s:
+        raise SystemExit('unexpected vendor_boot exclusion in build_utils.sh')
+    s = s.replace(old, new, 1)
 if "creek_modules_list_order_path_fix_v2" in s:
+    p.write_text(s)
     raise SystemExit(0)
 
 block_start = s.index("    local modules_list_filter=$(mktemp)")
