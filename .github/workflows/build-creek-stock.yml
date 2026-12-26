@@ -75,9 +75,23 @@ jobs:
             git-core gnupg flex bison build-essential zip curl zlib1g-dev libc6-dev \
             libncurses-dev libssl-dev libelf-dev python3 python-is-python3 bc rsync \
             unzip cpio lz4 xz-utils file dwarves pahole jq ca-certificates \
-            binutils lld clang
+            binutils lld clang e2fsprogs kmod liblz4-dev liblzma-dev libz-dev \
+            libselinux1-dev uuid-dev autoconf automake libtool pkg-config
           # BBG's host flask-header generator invokes the unversioned linker.
           sudo ln -sf "$(command -v ld.lld || command -v ld.bfd)" /usr/local/bin/ld
+          # Match the reference Creek packer: Ubuntu 22.04's apt erofs-utils
+          # is too old for the required EROFS options, so build a pinned v1.7.1.
+          git clone -q --depth 1 --branch v1.7.1 \
+            https://git.kernel.org/pub/scm/linux/kernel/git/xiang/erofs-utils.git \
+            /tmp/erofs-utils
+          cd /tmp/erofs-utils
+          ./autogen.sh >/dev/null 2>&1
+          ./configure --prefix=/usr --with-selinux >/dev/null
+          make -j"$(nproc)" >/dev/null
+          sudo make install >/dev/null
+          # v1.7.1 has no --version switch; print its help header without
+          # turning the version probe into a failing install step.
+          mkfs.erofs --help 2>&1 | sed -n '1,3p' || true
 
       - name: Setup SWAP like Spring builder
         uses: pierotofy/set-swap-space@master
@@ -129,7 +143,7 @@ jobs:
           "${GITHUB_WORKSPACE}/scripts/prepare-creek-gap-links.sh" \
             "$CREEK_GAP_SRC" "$KP" "$WORK"
 
-      - name: Prepare Creek stock layout
+      - name: Prepare Creek layout
         shell: bash
         run: |
           set -euo pipefail
@@ -155,7 +169,7 @@ jobs:
           set -euo pipefail
           "${GITHUB_WORKSPACE}/scripts/integrate-creek-mi-ufs.sh" "$CREEK_GAP_SRC" "$KP"
 
-      - name: Build stock Creek kernel/images
+      - name: Build Creek kernel/images
         shell: bash
         run: |
           set -euo pipefail
@@ -184,7 +198,19 @@ jobs:
             echo "Started at: $(date -u '+%Y-%m-%d %H:%M:%S UTC')"
             build/build.sh -j"$JOBS"
             echo "Finished at: $(date -u '+%Y-%m-%d %H:%M:%S UTC')"
-          } 2>&1 | tee "$GITHUB_WORKSPACE/artifacts/logs/build-creek-stock.log"
+          } 2>&1 | tee "$GITHUB_WORKSPACE/artifacts/logs/build-creek.log"
+
+      - name: Repack vendor_dlkm as profile-correct EROFS
+        if: success()
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/artifacts/logs"
+          "$GITHUB_WORKSPACE/scripts/repack-creek-vendor-dlkm-erofs.sh" \
+            "$DIST_DIR/vendor_dlkm.img" "$DIST_DIR" \
+            "$GITHUB_WORKSPACE/stock-modules" "$CREEK_BUILD_PROFILE" \
+            "$GITHUB_WORKSPACE/artifacts/logs/vendor-dlkm-erofs.txt" \
+            "$OUT_DIR"
 
       - name: Verify stock module placement
         if: success()
@@ -197,13 +223,22 @@ jobs:
             "$GITHUB_WORKSPACE/stock-modules" \
             "$GITHUB_WORKSPACE/artifacts/logs/module-placement.txt"
 
+      - name: Build profile AnyKernel3 ZIP
+        if: success()
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/artifacts"
+          "$GITHUB_WORKSPACE/scripts/package-creek-ak3.sh" \
+            "$DIST_DIR" "$CREEK_BUILD_PROFILE" "$GITHUB_WORKSPACE/artifacts"
+
       - name: Collect artifacts
         if: always()
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p "${GITHUB_WORKSPACE}/artifacts/logs"
-          # build-creek-stock.log is written directly to artifacts/logs by the build step.
+          # build-creek.log is written directly to artifacts/logs by the build step.
           # build.sh uses OUT_DIR/gki_kernel/common and OUT_DIR/msm-kernel;
           # these are not source-tree */out directories.
           cp -f "$OUT_DIR/gki_kernel/common/.config" "${GITHUB_WORKSPACE}/artifacts/logs/gki.config" 2>/dev/null || true
@@ -252,21 +287,9 @@ jobs:
             find "$root" -type f \( -path "*/kernel/drivers/net/wireless/mediatek/*.ko" -o -path "*/kernel/drivers/net/wireless/mediatek/*/*.ko" -o -path "*/kernel/drivers/net/wireless/mediatek/*/*/*.ko" -o -path "*/kernel/net/ipv4/*.ko" -o -path "*/net/ipv4/tcp_bic.ko" -o -path "*/net/ipv4/tcp_westwood.ko" -o -path "*/net/ipv4/tcp_htcp.ko" -o -name "mt76*.ko" -o -name "mt7601u.ko" -o -name "mt76x*.ko" -o -name "mt7615*.ko" -o -name "mt7663*.ko" -o -name "mt7921*.ko" -o -path "*/kernel/drivers/net/wireless/realtek/*.ko" -o -path "*/kernel/drivers/net/wireless/realtek/*/*.ko" -o -path "*/extra/nethunter/rtl8xxxu/*.ko" -o -name "cfg80211.ko" -o -name "mac80211.ko" -o -name "tcp_bic.ko" -o -name "tcp_westwood.ko" -o -name "tcp_htcp.ko" \) -exec cp -f {} "${GITHUB_WORKSPACE}/artifacts/nethunter-modules/" \; 2>/dev/null || true
           done
           if [ -d "$DIST_DIR" ]; then
-            # Upload only important flash/test files, not every .ko/debug artifact.
+            # Upload the final flash/test files, not raw intermediate images.
             IMPORTANT_FILES=(
               Image
-              Image.gz
-              Image.lz4
-              boot.img
-              boot-gz.img
-              boot-lz4.img
-              init_boot.img
-              vendor_boot.img
-              dtb.img
-              dtbo.img
-              system_dlkm.img
-              system_dlkm.modules.load
-              system_dlkm.modules.blocklist
               vendor_dlkm.img
               vendor_dlkm.modules.load
               vendor_dlkm.modules.blocklist
@@ -278,19 +301,40 @@ jobs:
             done
             # Keep module load lists and image manifests if Xiaomi names differ.
             find "$DIST_DIR" -maxdepth 1 -type f \
-              \( -name '*modules.load' -o -name '*modules.blocklist' -o -name '*dtb*.img' -o -name '*dtbo*.img' \) \
+              \( -name '*modules.load' -o -name '*modules.blocklist' \) \
               -exec cp -f {} "${GITHUB_WORKSPACE}/artifacts/" \;
           fi
+          : > "${GITHUB_WORKSPACE}/artifacts/SHA256SUMS"
+          # The flashable AK3 ZIP is uploaded as its own artifact. The build
+          # bundle checksum covers only raw build outputs and diagnostics.
+          for f in "${GITHUB_WORKSPACE}/artifacts/Image" \
+                   "${GITHUB_WORKSPACE}/artifacts/vendor_dlkm.img"; do
+            [ -f "$f" ] || continue
+            sha256sum "$f" >> "${GITHUB_WORKSPACE}/artifacts/SHA256SUMS"
+          done
           echo "Artifacts:"
           find "${GITHUB_WORKSPACE}/artifacts" -maxdepth 2 -type f -printf '%P %s bytes\n' | sort || true
 
-      - name: Upload artifacts
+      - name: Upload build bundle (without flashable AK3 ZIP)
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: creek-${{ inputs.profile }}-build
-          path: artifacts/
+          path: |
+            artifacts/**
+            !artifacts/*.zip
+            !artifacts/*.zip.sha256
           if-no-files-found: warn
+
+      - name: Upload flashable AK3 ZIP separately
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: creek-${{ inputs.profile }}-ak3
+          path: |
+            artifacts/*-gki-AK3.zip
+            artifacts/*-gki-AK3.zip.sha256
+          if-no-files-found: error
 
       - name: Upload prepared WLAN baseline (also after driver failure)
         if: ${{ always() && inputs.profile == 'nethunter' && hashFiles('wlan-baseline/metadata.json') != '' }}

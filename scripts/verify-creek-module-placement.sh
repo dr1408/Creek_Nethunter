@@ -6,6 +6,7 @@ OUT=${2:?output directory is required}
 DIST=${3:?dist directory is required}
 STOCK=${4:?stock module-list directory is required}
 REPORT=${5:?report path is required}
+PROFILE=${CREEK_BUILD_PROFILE:-stock}
 
 sections=(vendor_boot vendor_boot_recovery vendor_dlkm system_dlkm)
 stock_lists=("$STOCK/vendor_boot.modules.load" "$STOCK/vendor_boot.modules.load.recovery"
@@ -61,7 +62,7 @@ done
 
 mkdir -p "$(dirname "$REPORT")" "$DIST"
 {
-  echo 'Creek stock module inventory comparison'
+  echo "Creek $PROFILE module inventory comparison"
   echo "workspace=$ROOT"
   echo "built_unique_modules=$(wc -l < "$tmp/built")"
   echo 'Comparison uses module basenames and generated load lists, not image contents or binary identity.'
@@ -120,6 +121,21 @@ for section in "${sections[@]}"; do
     exit 1
   fi
 done
+
+if [ "$PROFILE" = nethunter ]; then
+  # NetHunter extras are allowed, but the three common-GKI TCP modules must
+  # be real vendor_dlkm entries rather than artifact-only copies.
+  for name in tcp_bic tcp_htcp tcp_westwood; do
+    grep -Eq "(^|/)extra/nethunter/tcp/${name}\.ko([[:space:]]|$)" "${generated_lists[2]}" || {
+      echo "NetHunter extra missing from vendor_dlkm.modules.load: ${name}.ko" >&2
+      exit 1
+    }
+    grep -qx "${name}.ko" "$tmp/built" || {
+      echo "NetHunter extra missing from build: ${name}.ko" >&2
+      exit 1
+    }
+  done
+fi
 cat "$REPORT"
 if [ -f "$tmp/overlap" ] && [ -n "$(comm -23 "$tmp/overlap" "$tmp/stock-overlap")" ]; then
   echo 'unexpected vendor_boot/vendor_dlkm overlap detected' >&2
