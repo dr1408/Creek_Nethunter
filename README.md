@@ -52,3 +52,9 @@ the relevant workflow run for the current names. The generated
 `vendor_boot/vendor_dlkm` overlap check is a separate placement collision
 check. The comparison uses basenames/load lists and the EROFS conversion check
 also verifies the final filesystem layout.
+
+## Credits
+
+- **@kusonekoworld-max** — reference and credit for the Creek stock module-gap work,
+  including the missing-module adaptation and `vendor_dlkm` placement approach:
+  [kernel-creek-tree](https://github.com/kusonekoworld-max/kernel-creek-tree).
