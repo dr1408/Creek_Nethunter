@@ -298,6 +298,30 @@ if "creek_nethunter_keep_lc_charger_modules_v1" not in s:
         raise SystemExit('unexpected modules blocklist location in build_utils.sh')
     s = s.replace(marker, insert + marker, 1)
 
+# Normalize textual Kbuild paths before trimming compares them with find output.
+# A ../common entry already satisfies the basename check above, but does not
+# match the physical common/ path in the non-list_order trim branch.
+if "creek_modules_order_normalize_v1" not in s:
+    marker = '  if [ -n "${modules_blocklist_file}" ]; then\n'
+    insert = '''  # creek_modules_order_normalize_v1
+  python3 - "${dest_dir}" <<'PY_CREEK_NORMALIZE_ORDER'
+import posixpath
+import sys
+from pathlib import Path
+
+for name in ("modules.order", "modules.order.recovery", "modules.order.charger"):
+    path = Path(sys.argv[1]) / name
+    if path.is_file():
+        lines = path.read_text().splitlines()
+        path.write_text("".join(posixpath.normpath(line) + chr(10)
+                                for line in lines if line.strip()))
+PY_CREEK_NORMALIZE_ORDER
+
+'''
+    if marker not in s:
+        raise SystemExit('unexpected modules blocklist location in build_utils.sh')
+    s = s.replace(marker, insert + marker, 1)
+
 if path_fix_already_present:
     p.write_text(s)
     raise SystemExit(0)
